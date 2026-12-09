@@ -1,0 +1,86 @@
+
+name: ANTENNA SHIELD APK Build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
+      - name: Find Android Project
+        id: project
+        shell: bash
+        run: |
+          set -e
+          mkdir -p "$RUNNER_TEMP/source"
+
+          ZIP=$(find . -type f -iname '*.zip' \
+            -not -path './.git/*' -print -quit)
+
+          if [ -n "$ZIP" ]; then
+            unzip -oq "$ZIP" -d "$RUNNER_TEMP/source"
+            ROOT="$RUNNER_TEMP/source"
+          else
+            ROOT="$GITHUB_WORKSPACE"
+          fi
+
+          SETTINGS=$(find "$ROOT" -type f \
+            \( -name settings.gradle \
+            -o -name settings.gradle.kts \) -print -quit)
+
+          test -n "$SETTINGS"
+
+          DIR=$(dirname "$SETTINGS")
+          test -d "$DIR/app"
+
+          echo "dir=$DIR" >> "$GITHUB_OUTPUT"
+
+      - name: Check Installed Android SDK
+        run: |
+          echo "SDK: $ANDROID_HOME"
+          ls -la "$ANDROID_HOME/platforms"
+          ls -la "$ANDROID_HOME/build-tools"
+          test -d "$ANDROID_HOME/platforms"
+
+      - name: Build APK
+        working-directory: ${{ steps.project.outputs.dir }}
+        run: |
+          gradle --no-daemon clean assembleDebug
+
+      - name: Verify APK
+        run: |
+          find "${{ steps.project.outputs.dir }}/app/build/outputs/apk" \
+            -name '*.apk' -type f
+          test -n "$(find \
+            "${{ steps.project.outputs.dir }}/app/build/outputs/apk" \
+            -name '*.apk' -type f -print -quit)"
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ANTENNA-SHIELD-APK
+          path: ${{ steps.project.outputs.dir }}/app/build/outputs/apk/**/*.apk
+          if-no-files-found: error
+          retention-days: 30
